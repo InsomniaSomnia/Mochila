@@ -1,7 +1,10 @@
 // Servidor HTTP sin dependencias: sirve la página básica y la API JSON para el frontend.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { memorias, PRESUPUESTO, MODELO, conversar, comparar, cambiarEstado, borrarTodo, perfilActual } from './nucleo.js';
+import {
+  memorias, PRESUPUESTO, MODELO, CHAT_DEFECTO,
+  listarChats, conversar, comparar, cambiarEstado, borrarTodo, perfilActual,
+} from './nucleo.js';
 import { manejarContexto } from '../contexto/rutas.js';
 
 const PUERTO = Number(process.env.PUERTO) || 3000;
@@ -9,6 +12,7 @@ const HOST = process.env.HOST || '127.0.0.1'; // solo esta máquina; usa 0.0.0.0
 const ORIGEN = process.env.CORS_ORIGIN || '*'; // origen del frontend de los compañeros (p. ej. http://localhost:5173)
 const MAX_CUERPO = 100_000; // bytes
 const MAX_MENSAJE = 20_000; // caracteres (los largos se comprimen con TextRank)
+const MAX_CHAT_ID = 64; // caracteres
 const PAGINA = readFileSync(new URL('../public/index.html', import.meta.url));
 
 function responder(res, estado, datos) {
@@ -29,16 +33,24 @@ async function leerCuerpo(req) {
   }
 }
 
-/** Valida { mensaje } en el cuerpo. */
-async function leerMensaje(req) {
-  const { mensaje } = await leerCuerpo(req);
+/** Valida chatId (string no vacío de hasta 64 caracteres) o usa el chat por defecto. */
+function normalizarChatId(valor) {
+  if (typeof valor !== 'string') return CHAT_DEFECTO;
+  const limpio = valor.trim();
+  if (!limpio || limpio.length > MAX_CHAT_ID) return CHAT_DEFECTO;
+  return limpio;
+}
+
+/** Valida { mensaje, chatId? } en el cuerpo. */
+async function leerEntrada(req) {
+  const { mensaje, chatId } = await leerCuerpo(req);
   if (typeof mensaje !== 'string' || !mensaje.trim()) {
     throw Object.assign(new Error('Falta "mensaje" (texto)'), { estado: 400 });
   }
   if (mensaje.length > MAX_MENSAJE) {
     throw Object.assign(new Error(`"mensaje" supera ${MAX_MENSAJE} caracteres`), { estado: 400 });
   }
-  return mensaje.trim();
+  return { mensaje: mensaje.trim(), chatId: normalizarChatId(chatId) };
 }
 
 const servidor = createServer(async (req, res) => {
@@ -47,21 +59,27 @@ const servidor = createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.writeHead(204).end();
 
-  const { pathname } = new URL(req.url, 'http://localhost');
+  const { pathname, searchParams } = new URL(req.url, 'http://localhost');
   if (await manejarContexto(req, res, pathname)) return; // compresor (añadido C) en /contexto
   try {
     if (req.method === 'GET' && pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(PAGINA);
     }
+    if (req.method === 'GET' && pathname === '/api/chats') {
+      return responder(res, 200, listarChats());
+    }
     if (req.method === 'GET' && pathname === '/api/estado') {
-      return responder(res, 200, { modelo: MODELO, presupuesto: PRESUPUESTO, perfil: perfilActual(), memorias });
+      const chatId = normalizarChatId(searchParams.get('chatId'));
+      return responder(res, 200, { modelo: MODELO, presupuesto: PRESUPUESTO, perfil: perfilActual(), chatId, memorias });
     }
     if (req.method === 'POST' && pathname === '/api/chat') {
-      return responder(res, 200, await conversar(await leerMensaje(req)));
+      const { mensaje, chatId } = await leerEntrada(req);
+      return responder(res, 200, await conversar(mensaje, chatId));
     }
     if (req.method === 'POST' && pathname === '/api/comparar') {
-      return responder(res, 200, await comparar(await leerMensaje(req)));
+      const { mensaje, chatId } = await leerEntrada(req);
+      return responder(res, 200, await comparar(mensaje, chatId));
     }
     if (req.method === 'DELETE' && pathname === '/api/memoria') {
       return responder(res, 200, borrarTodo());

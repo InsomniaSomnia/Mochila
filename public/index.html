@@ -11,10 +11,15 @@
     h2 { font-size: 1.3rem; }
     main { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
     @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+    .barra-chat { display: flex; gap: .5rem; align-items: center; margin-bottom: .5rem; }
+    .barra-chat select { padding: .35rem; }
     #chat { border: 1px solid #ccc; height: 50vh; overflow-y: auto; padding: .5rem; }
     #chat p { margin: .4rem 0; }
     .tu { font-weight: bold; }
     .error { color: #b00020; }
+    .meta { color: #555; font-size: .85rem; }
+    .lista-seleccion { padding-left: 1.2rem; }
+    .lista-seleccion li { margin: .25rem 0; }
     form { display: flex; gap: .5rem; margin-top: .5rem; }
     form input { flex: 1; padding: .4rem; }
     table { border-collapse: collapse; width: 100%; font-size: .9rem; }
@@ -31,6 +36,11 @@
   <main>
     <section>
       <h2>Chat</h2>
+      <div class="barra-chat">
+        <label for="chat-selector">Chat:</label>
+        <select id="chat-selector"></select>
+        <button id="nuevo-chat" type="button">Nuevo chat</button>
+      </div>
       <div id="chat" aria-live="polite"></div>
       <form id="form">
         <label for="mensaje" hidden>Mensaje</label>
@@ -46,7 +56,7 @@
       <h2>Memoria</h2>
       <p><button id="borrar" type="button">Borrar toda la memoria</button></p>
       <table>
-        <thead><tr><th>Id</th><th>Recuerdo</th><th>Estado</th><th>Acciones</th></tr></thead>
+        <thead><tr><th>Id</th><th>Recuerdo</th><th>Ámbito</th><th>Estado</th><th>Acciones</th></tr></thead>
         <tbody id="memoria"></tbody>
       </table>
     </section>
@@ -54,11 +64,18 @@
 
   <script>
     const $ = (id) => document.getElementById(id);
+    const CHAT_DEFECTO = 'principal';
+
+    let chatActual = CHAT_DEFECTO;
+    // Historial visual por chatId en el cliente para cambiar de conversación sin perder mensajes.
+    const mensajesPorChat = new Map([[CHAT_DEFECTO, []]]);
+    const turnosPorChat = new Map();
+    let chatsServidorCache = [];
 
     // Crea un elemento con texto seguro (textContent evita inyectar HTML desde la IA o el usuario).
     function el(tag, texto, clase) {
       const e = document.createElement(tag);
-      if (texto !== undefined) e.textContent = texto;
+      if (texto !== undefined && texto !== null) e.textContent = texto;
       if (clase) e.className = clase;
       return e;
     }
@@ -72,26 +89,75 @@
       return datos;
     }
 
-    function decir(quien, texto, clase) {
+    function etiquetaAmbito(m) {
+      if (m.ambito === 'local') return m.chat ? `💬 local · ${m.chat}` : '💬 local';
+      return '🌐 global';
+    }
+
+    function formatoPuntaje(m) {
+      const n = (v) => (typeof v === 'number' ? v : 0);
+      return `pts ${n(m.puntaje)} (L ${n(m.local)}, G ${n(m.global)}, V ${n(m.vecindad)})`;
+    }
+
+    function crearNodoMensaje({ quien, texto, clase }) {
       const p = el('p', null, clase);
       p.append(el('span', `${quien}: `, quien === 'Tú' ? 'tu' : ''), texto);
-      $('chat').append(p);
+      return p;
+    }
+
+    function renderizarChat() {
+      const lista = mensajesPorChat.get(chatActual) || [];
+      $('chat').replaceChildren(...lista.map(crearNodoMensaje));
       $('chat').scrollTop = $('chat').scrollHeight;
+    }
+
+    function decir(quien, texto, clase, chatId = chatActual) {
+      if (!mensajesPorChat.has(chatId)) mensajesPorChat.set(chatId, []);
+      const entrada = { quien, texto, clase };
+      mensajesPorChat.get(chatId).push(entrada);
+      if (chatId === chatActual) {
+        $('chat').append(crearNodoMensaje(entrada));
+        $('chat').scrollTop = $('chat').scrollHeight;
+      }
     }
 
     const lineaTokens = (t) =>
       `entrada ${t.entrada} · salida ${t.salida} · razonamiento ${t.razonamiento} · total ${t.total}`;
 
     function tablaSeleccion(sel) {
-      const ul = el('ul');
-      for (const m of sel.usados) ul.append(el('li', `✅ [${m.id}] ${m.texto} (~${m.tokens} tok)`));
-      for (const m of sel.descartados) ul.append(el('li', `❌ [${m.id}] ${m.texto} — ${m.razon}`));
+      const ul = el('ul', null, 'lista-seleccion');
+      for (const m of sel.usados) {
+        const li = el('li');
+        li.append(
+          `✅ [${m.id}] ${m.fijado ? '📌 ' : ''}${m.texto} `,
+          el('span', `· ${etiquetaAmbito(m)} · ~${m.tokens ?? 0} tok · ${formatoPuntaje(m)}`, 'meta'),
+        );
+        ul.append(li);
+      }
+      for (const m of sel.descartados) {
+        const li = el('li');
+        li.append(
+          `❌ [${m.id}] ${m.texto} — ${m.razon} `,
+          el('span', `· ${etiquetaAmbito(m)} · ${formatoPuntaje(m)}`, 'meta'),
+        );
+        ul.append(li);
+      }
       return ul;
     }
 
-    function mostrarTurno(r) {
+    function mostrarTurno(r, chatId = chatActual) {
+      turnosPorChat.set(chatId, r);
+      if (chatId !== chatActual) return;
+      renderizarTurno(r);
+    }
+
+    function renderizarTurno(r) {
       const t = $('turno');
       t.replaceChildren();
+      if (!r) {
+        t.append(el('p', `Aún no hay turnos en "${chatActual}".`));
+        return;
+      }
       if (r.sinMochila) {
         t.append(
           el('p', `Sin MOCHILA: ${lineaTokens(r.sinMochila.tokens)}`),
@@ -115,10 +181,43 @@
       }
     }
 
+    function actualizarSelectorChats(chatsServidor = chatsServidorCache) {
+      chatsServidorCache = chatsServidor;
+      const conteos = new Map();
+      for (const c of chatsServidor) {
+        conteos.set(c.id, c.mensajes);
+        if (!mensajesPorChat.has(c.id)) mensajesPorChat.set(c.id, []);
+      }
+      for (const id of mensajesPorChat.keys()) {
+        if (!conteos.has(id)) conteos.set(id, 0);
+      }
+      if (!conteos.has(chatActual)) conteos.set(chatActual, 0);
+
+      const selector = $('chat-selector');
+      const opciones = [...conteos.entries()].map(([id, mensajes]) => {
+        const opt = el('option', `${id} (${mensajes} msg)`);
+        opt.value = id;
+        opt.selected = id === chatActual;
+        return opt;
+      });
+      selector.replaceChildren(...opciones);
+      selector.value = chatActual;
+    }
+
+    function siguienteIdChat() {
+      let n = 2;
+      while (mensajesPorChat.has(`chat-${n}`)) n++;
+      return `chat-${n}`;
+    }
+
     async function cargarMemoria() {
-      const e = await api('/api/estado');
+      const [e, chats] = await Promise.all([
+        api(`/api/estado?chatId=${encodeURIComponent(chatActual)}`),
+        api('/api/chats'),
+      ]);
+      actualizarSelectorChats(chats);
       $('perfil').textContent = e.perfil || '(aún no hay: se deduce mientras conversas)';
-      $('info').textContent = `Modelo ${e.modelo} · presupuesto de memoria ${e.presupuesto} tokens · ${e.memorias.length} recuerdos`;
+      $('info').textContent = `Modelo ${e.modelo} · chat ${e.chatId || chatActual} · presupuesto de memoria ${e.presupuesto} tokens · ${e.memorias.length} recuerdos`;
       const filas = e.memorias.map((m) => {
         const tr = el('tr', null, m.archivado ? 'archivado' : '');
         const acciones = el('td');
@@ -127,33 +226,59 @@
           b.onclick = () => api(`/api/memoria/${m.id}/${accion}`, {}).then(cargarMemoria).catch((err) => decir('Error', err.message, 'error'));
           acciones.append(b, ' ');
         }
-        tr.append(el('td', m.id), el('td', m.texto), el('td', `${m.fijado ? '📌 fijado' : ''} ${m.archivado ? 'archivado' : ''}`), acciones);
+        tr.append(
+          el('td', m.id),
+          el('td', m.texto),
+          el('td', etiquetaAmbito(m)),
+          el('td', `${m.fijado ? '📌 fijado' : ''} ${m.archivado ? 'archivado' : ''}`.trim()),
+          acciones,
+        );
         return tr;
       });
       $('memoria').replaceChildren(...filas);
     }
 
+    $('chat-selector').addEventListener('change', async () => {
+      chatActual = $('chat-selector').value || CHAT_DEFECTO;
+      if (!mensajesPorChat.has(chatActual)) mensajesPorChat.set(chatActual, []);
+      renderizarChat();
+      renderizarTurno(turnosPorChat.get(chatActual));
+      await cargarMemoria().catch((err) => decir('Error', err.message, 'error'));
+      $('mensaje').focus();
+    });
+
+    $('nuevo-chat').addEventListener('click', async () => {
+      chatActual = siguienteIdChat();
+      mensajesPorChat.set(chatActual, []);
+      actualizarSelectorChats();
+      renderizarChat();
+      renderizarTurno(null);
+      await cargarMemoria().catch((err) => decir('Error', err.message, 'error'));
+      $('mensaje').focus();
+    });
+
     $('form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const accion = ev.submitter.value;
+      const accion = ev.submitter?.value || 'chat';
       const mensaje = $('mensaje').value.trim();
       if (!mensaje) return;
+      const chatEnvio = chatActual;
       const botones = $('form').querySelectorAll('button');
       botones.forEach((b) => (b.disabled = true));
-      decir('Tú', accion === 'comparar' ? `(comparar) ${mensaje}` : mensaje);
+      decir('Tú', accion === 'comparar' ? `(comparar) ${mensaje}` : mensaje, '', chatEnvio);
       $('mensaje').value = '';
       try {
-        const r = await api(`/api/${accion}`, { mensaje });
+        const r = await api(`/api/${accion}`, { mensaje, chatId: chatEnvio });
         if (accion === 'comparar') {
-          decir('Sin MOCHILA', r.sinMochila.respuesta);
-          decir('Con MOCHILA', r.conMochila.respuesta);
+          decir('Sin MOCHILA', r.sinMochila.respuesta, '', chatEnvio);
+          decir('Con MOCHILA', r.conMochila.respuesta, '', chatEnvio);
         } else {
-          decir('IA', r.respuesta);
+          decir('IA', r.respuesta, '', chatEnvio);
         }
-        mostrarTurno(r);
+        mostrarTurno(r, chatEnvio);
         await cargarMemoria();
       } catch (err) {
-        decir('Error', err.message, 'error');
+        decir('Error', err.message, 'error', chatEnvio);
       } finally {
         botones.forEach((b) => (b.disabled = false));
         $('mensaje').focus();
@@ -164,7 +289,12 @@
       if (!confirm('¿Borrar TODOS los recuerdos? No se puede deshacer.')) return;
       try {
         const r = await api('/api/memoria', {}, 'DELETE');
-        $('chat').replaceChildren();
+        chatActual = CHAT_DEFECTO;
+        mensajesPorChat.clear();
+        mensajesPorChat.set(CHAT_DEFECTO, []);
+        turnosPorChat.clear();
+        chatsServidorCache = [];
+        renderizarChat();
         $('turno').replaceChildren(el('p', `Memoria borrada (${r.borrados} recuerdos).`));
         await cargarMemoria();
       } catch (err) {
@@ -172,6 +302,7 @@
       }
     });
 
+    actualizarSelectorChats();
     cargarMemoria().catch((err) => ($('info').textContent = `No se pudo conectar con la API: ${err.message}`));
   </script>
 </body>
