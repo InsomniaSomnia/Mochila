@@ -79,5 +79,5 @@ const servidor = createServer(async (req, res) => {
 });
 
 servidor.listen(PUERTO, HOST, () => {
-  console.log(`MOCHILA web en http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PUERTO}`);
+  console.log(`MEMO web en http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PUERTO}`);
 });

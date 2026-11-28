@@ -1,5 +1,5 @@
 // Chatbot de consola con Gemini. Envía todo el historial en cada turno (memoria "ingenua"),
-// así se ve cómo crecen los tokens de entrada: es la línea base que MOCHILA debe mejorar.
+// así se ve cómo crecen los tokens de entrada: es la línea base que MEMO debe mejorar.
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { llamarGemini } from './gemini.js';

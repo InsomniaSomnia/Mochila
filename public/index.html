@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MOCHILA — memoria para agentes</title>
+  <title>MEMO — una memoria que recuerda lo importante</title>
   <!-- Página básica de prueba de la API. El diseño final lo hace el equipo de frontend. -->
   <style>
     body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 1rem auto; padding: 0 1rem; }
@@ -23,7 +23,7 @@
   </style>
 </head>
 <body>
-  <h1>MOCHILA</h1>
+  <h1>MEMO</h1>
   <p><a href="/contexto">Compresor de textos largos →</a></p>
   <p id="info">Cargando…</p>
   <p><strong>Perfil deducido:</strong> <span id="perfil">(aún no hay: se deduce mientras conversas)</span></p>
@@ -94,8 +94,8 @@
       t.replaceChildren();
       if (r.sinMochila) {
         t.append(
-          el('p', `Sin MOCHILA: ${lineaTokens(r.sinMochila.tokens)}`),
-          el('p', `Con MOCHILA: ${lineaTokens(r.conMochila.tokens)}`),
+          el('p', `Sin MEMO: ${lineaTokens(r.sinMochila.tokens)}`),
+          el('p', `Con MEMO: ${lineaTokens(r.conMochila.tokens)}`),
           el('p', `Ahorro en tokens de entrada: ${r.ahorroEntrada}%`),
           tablaSeleccion(r.conMochila.seleccion),
         );
@@ -145,8 +145,8 @@
       try {
         const r = await api(`/api/${accion}`, { mensaje });
         if (accion === 'comparar') {
-          decir('Sin MOCHILA', r.sinMochila.respuesta);
-          decir('Con MOCHILA', r.conMochila.respuesta);
+          decir('Sin MEMO', r.sinMochila.respuesta);
+          decir('Con MEMO', r.conMochila.respuesta);
         } else {
           decir('IA', r.respuesta);
         }

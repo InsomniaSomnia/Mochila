@@ -1,5 +1,5 @@
 // Rutas del compresor de contexto (añadido C). Las usan su servidor propio (contexto/servidor.js)
-// y el servidor principal de MOCHILA (src/servidor.js), para tener todo en una sola URL.
+// y el servidor principal de MEMO (src/servidor.js), para tener todo en una sola URL.
 import { readFileSync } from 'node:fs';
 import { comprimir } from '../src/compresor.js';
 import { llamarGemini } from '../src/gemini.js';

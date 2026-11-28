@@ -1,4 +1,4 @@
-// Interfaz de consola del agente con MOCHILA. La lógica vive en nucleo.js.
+// Interfaz de consola del agente con MEMO. La lógica vive en nucleo.js.
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { memorias, PRESUPUESTO, MODELO, conversar, comparar, cambiarEstado, borrarTodo, perfilActual } from './nucleo.js';
@@ -8,7 +8,7 @@ function resumenSeleccion(sel) {
   const porRazon = {};
   for (const d of sel.descartados) porRazon[d.razon] = (porRazon[d.razon] || 0) + 1;
   const desc = Object.entries(porRazon).map(([r, n]) => `${r} ${n}`).join(', ') || 'ninguno';
-  return `   [mochila] ${sel.usados.length}/${activas} recuerdos (~${sel.tokensUsados} de ~${sel.tokensTotales} tok) · descartados: ${desc}`;
+  return `   [memo] ${sel.usados.length}/${activas} recuerdos (~${sel.tokensUsados} de ~${sel.tokensTotales} tok) · descartados: ${desc}`;
 }
 
 const lineaCompresion = (c) =>
@@ -32,8 +32,8 @@ async function turno(mensaje) {
 
 async function turnoComparar(mensaje) {
   const r = await comparar(mensaje);
-  console.log(`\n── Sin MOCHILA (toda la memoria + todo el historial)\n   ${lineaTokens(r.sinMochila.tokens)}\n   IA: ${r.sinMochila.respuesta}`);
-  console.log(`── Con MOCHILA\n   ${lineaTokens(r.conMochila.tokens)}\n   IA: ${r.conMochila.respuesta}`);
+  console.log(`\n── Sin MEMO (toda la memoria + todo el historial)\n   ${lineaTokens(r.sinMochila.tokens)}\n   IA: ${r.sinMochila.respuesta}`);
+  console.log(`── Con MEMO\n   ${lineaTokens(r.conMochila.tokens)}\n   IA: ${r.conMochila.respuesta}`);
   console.log(`${resumenSeleccion(r.conMochila.seleccion)}\n── Ahorro en tokens de entrada: ${r.ahorroEntrada}%\n`);
 }
 
@@ -43,7 +43,7 @@ const AYUDA = `Comandos:
   /fijar <id>         fija o suelta un recuerdo (los fijados nunca se descartan)
   /olvidar <id>       archiva un recuerdo (no se borra)
   /recuperar <id>     lo saca del archivo
-  /comparar <texto>   misma pregunta sin y con MOCHILA (tokens reales)
+  /comparar <texto>   misma pregunta sin y con MEMO (tokens reales)
   /borrar             borra TODOS los recuerdos y el archivo JSON
   /ayuda · salir`;
 
@@ -82,7 +82,7 @@ let cerrado = false;
 rl.on('close', () => { cerrado = true; });
 const prompt = () => { if (!cerrado) rl.prompt(); };
 
-console.log(`MOCHILA · ${MODELO} · ${memorias.length} recuerdos · presupuesto ${PRESUPUESTO} tok`);
+console.log(`MEMO · ${MODELO} · ${memorias.length} recuerdos · presupuesto ${PRESUPUESTO} tok`);
 console.log('Escribe /ayuda para ver los comandos.\n');
 rl.setPrompt('Tú: ');
 prompt();
