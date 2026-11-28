@@ -62,10 +62,10 @@ test('las claves rescatan recuerdos con sinónimos y no se cuentan como tokens e
 test('leerHecho interpreta el formato compacto y tolera campos que faltan', async () => {
   const { leerHecho } = await import('../src/nucleo.js');
   assert.deepEqual(leerHecho('alérgica a la penicilina|alergia medicamento salud|1|0'),
-    { texto: 'alérgica a la penicilina', claves: 'alergia medicamento salud', fijado: true, reemplaza: 0 });
+    { texto: 'alérgica a la penicilina', claves: 'alergia medicamento salud', fijado: true, reemplaza: 0, ambito: 'global' });
   assert.deepEqual(leerHecho('trabaja en Kodea | trabajo empresa | 0 | 5'),
-    { texto: 'trabaja en Kodea', claves: 'trabajo empresa', fijado: false, reemplaza: 5 });
-  assert.deepEqual(leerHecho('solo el hecho'), { texto: 'solo el hecho', claves: '', fijado: false, reemplaza: 0 });
+    { texto: 'trabaja en Kodea', claves: 'trabajo empresa', fijado: false, reemplaza: 5, ambito: 'global' });
+  assert.deepEqual(leerHecho('solo el hecho'), { texto: 'solo el hecho', claves: '', fijado: false, reemplaza: 0, ambito: 'global' });
 });
 
 test('leerJSON lee el perfil y tolera respuestas sin JSON', async () => {
