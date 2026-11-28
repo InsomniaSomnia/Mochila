@@ -10,6 +10,13 @@ En cada turno:
 4. Solo se envían los **2 últimos turnos** de conversación; lo demás vive en la memoria.
 5. Si un mensaje es muy largo (más de ~250 tokens, por ejemplo un documento pegado), se comprime con el compresor de contexto antes de enviarlo: se usan las frases clave y la última frase (normalmente la pregunta) siempre se conserva. La respuesta trae `compresion: { frases, elegidas, tokensOriginal, tokensComprimido, ahorro }`.
 
+### Perfil adaptativo
+La IA deduce **quién es el usuario y cómo prefiere las respuestas** (rol, nivel técnico, estilo) a partir de lo que pide, pregunta, cómo escribe y los documentos que envía, y lo va ajustando durante la conversación. Va en la misma llamada (campo `p` del JSON, vacío si no cambia), se guarda en `data/memoria.perfil.json` y se envía al principio de cada turno. Ya no hay largos fijos: el largo, el tono y el formato dependen del perfil.
+
+Ejemplo real: tras enviar una revisión clínica, el perfil fue *"Médico que necesita resúmenes clínicos prácticos"* y "¿Qué es la penicilina?" recibió una respuesta técnica (beta-lactámico, indicaciones). Tras "no entendí nada, explícame como si tuviera 10 años", pasó a *"Médico que prefiere explicaciones muy sencillas como para niños"* y la misma pregunta recibió "es como un soldadito que caza bacterias malas".
+
+Coste medido con la conversación fija de 9 turnos: unos 4.750 tokens frente a ~3.700 sin perfil (+28 %), con las mismas respuestas correctas. Es el precio de adaptarse: el perfil viaja en cada turno.
+
 ### Ahorro por forma de responder (no por recortar texto)
 - Si el mensaje solo aporta datos, la IA contesta con un acuse corto y no repite lo dicho; si pregunta, responde directo (máx. ~40 palabras salvo que pida detalle).
 - Los hechos se extraen como líneas `hecho|claves|f|id` en vez de objetos JSON con nombres de campo repetidos, y en 3ª persona sin sujeto ("vive en Bogotá" en vez de "El usuario vive en Bogotá").
@@ -41,7 +48,7 @@ npm run agente         # agente con MOCHILA en consola
 npm run chat           # chat base sin memoria (envía todo el historial)
 npm test               # pruebas del motor
 ```
-Comandos dentro del agente: `/memoria`, `/fijar <id>`, `/olvidar <id>`, `/recuperar <id>`, `/comparar <texto>`, `/borrar`, `/ayuda`, `salir`.
+Comandos dentro del agente: `/memoria`, `/fijar <id>`, `/olvidar <id>`, `/recuperar <id>`, `/comparar <texto>`, `/perfil`, `/borrar`, `/ayuda`, `salir`.
 La memoria se guarda en `data/memoria.json` (configurable con `MOCHILA_ARCHIVO`); el presupuesto con `MOCHILA_PRESUPUESTO` (120 por defecto).
 
 ## API HTTP (para el frontend)
@@ -49,13 +56,13 @@ Servidor sin dependencias (`src/servidor.js`). Variables opcionales en `.env`: `
 
 | Método y ruta | Cuerpo | Respuesta |
 |---|---|---|
-| `GET /api/estado` | — | `{ modelo, presupuesto, memorias: [Recuerdo] }` |
-| `POST /api/chat` | `{ "mensaje": "..." }` (máx. 20.000 caracteres) | `{ respuesta, tokens, seleccion, cambios, compresion }` (`compresion` es `null` si el mensaje es corto) |
+| `GET /api/estado` | — | `{ modelo, presupuesto, perfil, memorias: [Recuerdo] }` |
+| `POST /api/chat` | `{ "mensaje": "..." }` (máx. 20.000 caracteres) | `{ respuesta, tokens, seleccion, cambios, compresion, perfil, perfilCambio }` (`compresion` es `null` si el mensaje es corto) |
 | `POST /api/comparar` | `{ "mensaje": "..." }` | `{ sinMochila: { respuesta, tokens }, conMochila: { respuesta, tokens, seleccion }, ahorroEntrada }` |
 | `POST /api/memoria/:id/fijar` | — | `Recuerdo` (alterna fijado) |
 | `POST /api/memoria/:id/olvidar` | — | `Recuerdo` (archivado, no se borra) |
 | `POST /api/memoria/:id/recuperar` | — | `Recuerdo` |
-| `DELETE /api/memoria` | — | `{ borrados }`: borra todos los recuerdos, la conversación y `data/memoria.json` (no se puede deshacer) |
+| `DELETE /api/memoria` | — | `{ borrados }`: borra todos los recuerdos, el perfil, la conversación, `data/memoria.json` y `data/memoria.perfil.json` (no se puede deshacer) |
 
 Tipos:
 - `Recuerdo`: `{ id, texto, claves, fijado, archivado, creado }`

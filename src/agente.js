@@ -1,7 +1,7 @@
 // Interfaz de consola del agente con MOCHILA. La lógica vive en nucleo.js.
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
-import { memorias, PRESUPUESTO, MODELO, conversar, comparar, cambiarEstado, borrarTodo } from './nucleo.js';
+import { memorias, PRESUPUESTO, MODELO, conversar, comparar, cambiarEstado, borrarTodo, perfilActual } from './nucleo.js';
 
 function resumenSeleccion(sel) {
   const activas = memorias.filter((m) => !m.archivado).length;
@@ -20,6 +20,7 @@ const lineaTokens = (t) =>
 async function turno(mensaje) {
   const r = await conversar(mensaje);
   console.log(`\nIA: ${r.respuesta}\n`);
+  if (r.perfilCambio) console.log(`   [perfil]  ${r.perfil}`);
   if (r.compresion) console.log(lineaCompresion(r.compresion));
   console.log(resumenSeleccion(r.seleccion));
   console.log(`   [tokens]  ${lineaTokens(r.tokens)}`);
@@ -38,6 +39,7 @@ async function turnoComparar(mensaje) {
 
 const AYUDA = `Comandos:
   /memoria            lista los recuerdos
+  /perfil             muestra el perfil que la IA ha deducido de ti
   /fijar <id>         fija o suelta un recuerdo (los fijados nunca se descartan)
   /olvidar <id>       archiva un recuerdo (no se borra)
   /recuperar <id>     lo saca del archivo
@@ -63,6 +65,8 @@ async function comando(linea) {
       const estado = cmd === '/fijar' ? (m.fijado ? 'fijado' : 'suelto') : m.archivado ? 'archivado' : 'recuperado';
       return console.log(`[${m.id}] ${estado}\n`);
     }
+    case '/perfil':
+      return console.log(`${perfilActual() || '(aún no hay perfil)'}\n`);
     case '/borrar':
       return console.log(`Memoria borrada (${borrarTodo().borrados} recuerdos).\n`);
     case '/comparar':

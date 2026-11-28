@@ -67,3 +67,11 @@ test('leerHecho interpreta el formato compacto y tolera campos que faltan', asyn
     { texto: 'trabaja en Kodea', claves: 'trabajo empresa', fijado: false, reemplaza: 5 });
   assert.deepEqual(leerHecho('solo el hecho'), { texto: 'solo el hecho', claves: '', fijado: false, reemplaza: 0 });
 });
+
+test('leerJSON lee el perfil y tolera respuestas sin JSON', async () => {
+  const { leerJSON } = await import('../src/nucleo.js');
+  const r = leerJSON('{"r":"Hola","m":["vive en Bogotá|vivo ciudad|0|0"],"p":"Estudiante, prefiere respuestas cortas."}');
+  assert.equal(r.perfil, 'Estudiante, prefiere respuestas cortas.');
+  assert.equal(r.recuerdos[0].texto, 'vive en Bogotá');
+  assert.deepEqual(leerJSON('texto suelto'), { respuesta: 'texto suelto', recuerdos: [], perfil: '' });
+});

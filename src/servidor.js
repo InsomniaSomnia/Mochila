@@ -1,7 +1,7 @@
 // Servidor HTTP sin dependencias: sirve la página básica y la API JSON para el frontend.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { memorias, PRESUPUESTO, MODELO, conversar, comparar, cambiarEstado, borrarTodo } from './nucleo.js';
+import { memorias, PRESUPUESTO, MODELO, conversar, comparar, cambiarEstado, borrarTodo, perfilActual } from './nucleo.js';
 import { manejarContexto } from '../contexto/rutas.js';
 
 const PUERTO = Number(process.env.PUERTO) || 3000;
@@ -55,7 +55,7 @@ const servidor = createServer(async (req, res) => {
       return res.end(PAGINA);
     }
     if (req.method === 'GET' && pathname === '/api/estado') {
-      return responder(res, 200, { modelo: MODELO, presupuesto: PRESUPUESTO, memorias });
+      return responder(res, 200, { modelo: MODELO, presupuesto: PRESUPUESTO, perfil: perfilActual(), memorias });
     }
     if (req.method === 'POST' && pathname === '/api/chat') {
       return responder(res, 200, await conversar(await leerMensaje(req)));

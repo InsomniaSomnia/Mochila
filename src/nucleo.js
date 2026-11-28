@@ -15,10 +15,12 @@ const UMBRAL_LARGO = 250; // tokens: un mensaje más largo se comprime con TextR
 
 // El ahorro no viene de recortar texto sino de cambiar CÓMO responde (acuse corto si solo dan datos,
 // sin repetir lo dicho) y CÓMO extrae (líneas "hecho|claves|f|id" en vez de objetos JSON).
+// El largo, el tono y el nivel no son fijos: dependen del PERFIL que la IA deduce y va ajustando.
 // Ojo: una versión más corta (~146 tok) perdió recuerdos críticos (nombre, alergia); no recortar más.
-const SISTEMA = `Asistente con memoria. Español, directo.
-Recibes RECUERDOS ("[id] hecho") y MENSAJE. Devuelve JSON: r=respuesta, m=hechos nuevos del MENSAJE.
-r: si el MENSAJE solo aporta datos, acuse de máx. 6 palabras; si pregunta o pide algo, responde directo en máx. 40 palabras salvo que pida detalle. No repitas lo que el usuario dijo.
+const SISTEMA = `Asistente con memoria que se adapta a cada persona. Español.
+Recibes PERFIL, RECUERDOS ("[id] hecho") y MENSAJE. Devuelve JSON: r=respuesta, m=hechos nuevos del MENSAJE, p=perfil.
+r: ajusta largo, tono, nivel técnico y formato al PERFIL (sin perfil: breve y directo). Si el MENSAJE solo aporta datos, acuse corto. No repitas lo que el usuario dijo.
+p: deduce quién es y cómo prefiere las respuestas por lo que pide, pregunta, cómo escribe y los documentos que envía. Solo si cambia su rol, su nivel o el estilo de respuesta que quiere, devuelve el PERFIL completo reescrito (máx. 25 palabras); los datos personales sueltos van en m, no aquí. Si no cambia, "".
 m: solo hechos duraderos (datos, gustos, decisiones, restricciones, metas), uno por ítem con formato "hecho|claves|f|id":
 - hecho: frase mínima en 3ª persona sin sujeto ("es vegetariana", "vive en Bogotá").
 - claves: 4-6 palabras con que se preguntaría por él: sinónimos, categoría y el verbo en 1ª persona (vivo, trabajo, tengo, dónde).
@@ -28,8 +30,8 @@ Sin hechos nuevos: m=[]. Si dos recuerdos chocan, vale el de id mayor.`;
 
 const ESQUEMA = {
   type: 'object',
-  properties: { r: { type: 'string' }, m: { type: 'array', items: { type: 'string' } } },
-  required: ['r', 'm'],
+  properties: { r: { type: 'string' }, m: { type: 'array', items: { type: 'string' } }, p: { type: 'string' } },
+  required: ['r', 'm', 'p'],
 };
 
 /** "hecho|claves|f|id" → { texto, claves, fijado, reemplaza }. Tolera campos que falten. */
@@ -55,21 +57,38 @@ function guardar() {
 export const memorias = cargar();
 const historial = []; // turnos completos (solo se envían los últimos VENTANA)
 
+// Perfil adaptativo: quién es el usuario y cómo le gusta que le respondan. Lo reescribe la IA cuando cambia.
+const ARCHIVO_PERFIL = ARCHIVO.replace(/\.json$/, '') + '.perfil.json';
+let perfil = (() => {
+  try { return String(JSON.parse(readFileSync(ARCHIVO_PERFIL, 'utf8')).texto ?? ''); } catch { return ''; }
+})();
+export const perfilActual = () => perfil;
+function guardarPerfil(texto) {
+  perfil = texto;
+  mkdirSync(dirname(ARCHIVO_PERFIL), { recursive: true });
+  writeFileSync(ARCHIVO_PERFIL, JSON.stringify({ texto, actualizado: new Date().toISOString() }, null, 2));
+}
+
 // --- Turnos ----------------------------------------------------------------
 // Solo se añade cuando el mensaje traía un documento: sin ella, Gemini guarda el documento como si fuera del usuario.
-const NOTA_DOCUMENTO = '\n\n(El MENSAJE incluye un documento: en m guarda solo hechos sobre el usuario, no el contenido del documento.)';
+const NOTA_DOCUMENTO = '\n\n(El MENSAJE incluye un documento: en m guarda solo hechos sobre el usuario, no el contenido del documento; usa el tipo de documento para deducir el perfil.)';
 
 function armarMensaje(recuerdos, mensaje, esDocumento = false) {
   const lista = recuerdos.map((m) => `[${m.id}] ${m.texto}`).join('\n') || '(ninguno)';
-  return { role: 'user', parts: [{ text: `RECUERDOS:\n${lista}\n\nMENSAJE: ${mensaje}${esDocumento ? NOTA_DOCUMENTO : ''}` }] };
+  const texto = `PERFIL: ${perfil || '(aún no hay)'}\n\nRECUERDOS:\n${lista}\n\nMENSAJE: ${mensaje}`;
+  return { role: 'user', parts: [{ text: texto + (esDocumento ? NOTA_DOCUMENTO : '') }] };
 }
 
-function leerJSON(texto) {
+export function leerJSON(texto) {
   try {
     const d = JSON.parse(texto);
-    return { respuesta: String(d.r ?? ''), recuerdos: Array.isArray(d.m) ? d.m.map(leerHecho) : [] };
+    return {
+      respuesta: String(d.r ?? ''),
+      recuerdos: Array.isArray(d.m) ? d.m.map(leerHecho) : [],
+      perfil: String(d.p ?? '').trim().slice(0, 300), // tope por si el modelo se extiende
+    };
   } catch {
-    return { respuesta: texto, recuerdos: [] }; // si el modelo no devuelve JSON, al menos responde
+    return { respuesta: texto, recuerdos: [], perfil: '' }; // si el modelo no devuelve JSON, al menos responde
   }
 }
 
@@ -119,9 +138,11 @@ export async function conversar(mensaje) {
   const r = await preguntar(mensaje);
   const cambios = integrar(memorias, r.recuerdos);
   if (cambios.agregados || cambios.actualizados) guardar();
+  const perfilCambio = Boolean(r.perfil) && r.perfil !== perfil;
+  if (perfilCambio) guardarPerfil(r.perfil);
   // En el historial va el mensaje ya compactado, para que los turnos siguientes no arrastren el documento entero.
   historial.push({ role: 'user', parts: [{ text: r.mensaje }] }, { role: 'model', parts: [{ text: r.respuesta }] });
-  return { respuesta: r.respuesta, tokens: r.tokens, seleccion: r.seleccion, cambios, compresion: r.compresion };
+  return { respuesta: r.respuesta, tokens: r.tokens, seleccion: r.seleccion, cambios, compresion: r.compresion, perfil, perfilCambio };
 }
 
 /** Misma pregunta en los dos modos, con tokens reales de la API. No guarda nada. */
@@ -151,6 +172,8 @@ export function borrarTodo() {
   const borrados = memorias.length;
   memorias.length = 0; // se vacía el mismo arreglo que comparten consola y servidor
   historial.length = 0;
+  perfil = '';
   rmSync(ARCHIVO, { force: true });
+  rmSync(ARCHIVO_PERFIL, { force: true });
   return { borrados };
 }

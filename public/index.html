@@ -26,6 +26,7 @@
   <h1>MOCHILA</h1>
   <p><a href="/contexto">Compresor de textos largos →</a></p>
   <p id="info">Cargando…</p>
+  <p><strong>Perfil deducido:</strong> <span id="perfil">(aún no hay: se deduce mientras conversas)</span></p>
 
   <main>
     <section>
@@ -100,6 +101,7 @@
         );
       } else {
         const s = r.seleccion;
+        if (r.perfilCambio) t.append(el('p', `Perfil actualizado: ${r.perfil}`));
         if (r.compresion) {
           const c = r.compresion;
           t.append(el('p', `Texto largo: ${c.elegidas} de ${c.frases} frases clave (~${c.tokensComprimido} de ~${c.tokensOriginal} tok, −${c.ahorro} %)`));
@@ -115,6 +117,7 @@
 
     async function cargarMemoria() {
       const e = await api('/api/estado');
+      $('perfil').textContent = e.perfil || '(aún no hay: se deduce mientras conversas)';
       $('info').textContent = `Modelo ${e.modelo} · presupuesto de memoria ${e.presupuesto} tokens · ${e.memorias.length} recuerdos`;
       const filas = e.memorias.map((m) => {
         const tr = el('tr', null, m.archivado ? 'archivado' : '');
