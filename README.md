@@ -2,33 +2,35 @@
 
 Proyecto del **Agent Memory Hackathon** (DevFest Cartagena 2026).
 
-## El problema
-Los asistentes de IA tienen dos formas de "recordar", y las dos fallan:
-- **Releerlo todo en cada mensaje.** Cuanto más hablas, más caro y más lento se vuelve, porque cada pregunta arrastra toda la conversación anterior.
-- **Olvidar.** Si se recorta la conversación para ahorrar, la IA pierde justo lo que importaba: tu nombre, tu alergia o lo que le pediste hace diez mensajes.
+> Imagina contarle a un asistente que eres alérgica a la penicilina. Veinte mensajes después le pides un antibiótico… y te recomienda penicilina.
+> O peor: para no olvidarlo, relee la conversación entera en cada mensaje, y cada pregunta cuesta más que la anterior.
 
-Además, todos reciben la misma respuesta: a una médica y a un niño les explica igual.
+## Recordar todo sale caro. Olvidar sale peor.
+Hoy los asistentes de IA solo tienen dos caminos. O **cargan con toda la conversación** en cada mensaje, y la factura de tokens crece sin parar, o **la recortan** y pierden justo lo que importaba. Y aunque recuerden, le hablan igual a una médica que a un niño de diez años.
 
-## Qué hace MEMO
-MEMO es una memoria para asistentes de IA que funciona como una buena libreta de notas:
+Las personas no funcionamos así. Una buena amiga no repasa cada conversación que han tenido antes de contestarte: **sabe qué es importante de ti, se acuerda de eso cuando hace falta y te habla como tú entiendes.** Eso es MEMO.
 
-- **Escucha y apunta solo lo que vale la pena.** Mientras conversas, MEMO anota los datos que importan sobre ti ("es vegetariana", "trabaja en Kodea") en frases cortas, y trata de dejar fuera lo pasajero ("hoy llovió").
-- **Antes de cada respuesta, elige qué notas llevar.** No le pasa toda la libreta a la IA: escoge solo las que tienen que ver con lo que preguntas, sin repetir y sin pasarse de un límite. Esa elección la hace MEMO por su cuenta, sin gastar nada de IA.
-- **Lo vital nunca se queda fuera.** Tu nombre, tus alergias, tu dieta o tus reglas quedan **fijados**: viajan siempre, aunque la pregunta no tenga que ver. Por eso, si pides "recomiéndame un almuerzo", MEMO no olvida que eres vegetariana.
-- **Se corrige sola.** Si dices "me mudé a Bogotá", MEMO da por buena la nota más reciente y responde "Bogotá", no "Cartagena". Si repites algo, no lo apunta dos veces.
-- **Entiende preguntas dichas de otra forma.** "¿Qué mascota tengo?" encuentra "tiene una gata llamada Luna", aunque nunca dijiste "mascota".
-- **Aprende cómo te gusta que te respondan.** MEMO va deduciendo quién eres por lo que pides, cómo escribes y los documentos que envías, y ajusta el tono, el nivel y el largo. Si cambias ("explícamelo más simple"), cambia contigo.
-- **Lee documentos largos sin gastar de más.** Si pegas o subes un texto largo (PDF, Word, Markdown, código…), MEMO se queda con las frases clave antes de mandarlo a la IA, sin perder la pregunta ni lo que dices de ti.
-- **Responde sin rodeos.** Si solo le das datos, contesta "Anotado." en vez de repetirte todo. Así gasta menos.
+## Lo que pasa cuando le escribes a MEMO
+Cada mensaje pasa por cinco decisiones antes de llegar a la IA, y solo una de ellas cuesta tokens.
 
-Y todo se puede **ver**: en cada respuesta MEMO muestra qué notas llevó, cuáles dejó fuera y por qué, y cuántos tokens gastó de verdad.
+**1. ¿Esto es un documento enorme?** Si pegas un PDF de veinte páginas y preguntas algo, MEMO no se lo manda entero a la IA. Lee el texto como lo haría un buen estudiante antes de un examen: detecta las frases que sostienen el resto del documento y las que responden a tu pregunta, y se queda solo con esas. Nunca descarta la pregunta ni lo que dices de ti ("soy médica…"). Con el reglamento de esta hackathon, la IA respondió bien gastando **hasta un 82 % menos**.
 
-## Un ejemplo
-1. *"Me llamo Laura, soy alérgica a la penicilina y vegetariana."* → MEMO responde "Anotado." y fija las tres notas.
-2. *"Trabajo en Nubix."* … *"Ya no, ahora estoy en Kodea."* → A "¿Dónde trabajo?" responde "En Kodea".
-3. *"¿Qué antibiótico debo evitar?"* → "La penicilina." Llevó solo las notas que tocaban.
-4. Pega una revisión clínica → MEMO deduce "Médico que necesita resúmenes clínicos" y responde con lenguaje técnico.
-5. *"No entendí nada, explícamelo como a un niño."* → Ajusta el perfil y "la penicilina es como un soldadito que caza bacterias malas".
+**2. ¿Qué necesito recordar para responder esto?** MEMO guarda lo que sabe de ti como notas cortas ("es vegetariana", "trabaja en Kodea", "tiene una gata llamada Luna"). En vez de entregar toda la libreta, elige solo las notas que tienen que ver con tu pregunta, sin repetidas y sin pasarse de un límite. Entiende preguntas dichas de otra forma: "¿qué mascota tengo?" encuentra a Luna aunque nunca dijiste "mascota". **Esta elección no gasta nada de IA:** MEMO la hace por su cuenta, en milisegundos.
+
+**3. ¿Hay algo que jamás puedo olvidar?** Tu nombre, tus alergias, tu dieta y tus reglas quedan **fijados**: viajan siempre, aunque la pregunta no tenga nada que ver. Por eso, si pides "recomiéndame un almuerzo", MEMO no olvida que eres vegetariana. Lo vital no compite por espacio.
+
+**4. ¿Cómo le gusta a esta persona que le respondan?** MEMO va formando una idea de quién eres por lo que pides, cómo escribes y lo que envías, y la ajusta mientras hablas. Envía una revisión clínica y te tratará como médica: "la penicilina es un antibiótico beta-lactámico bactericida…". Escribe "no entendí nada, explícamelo como a un niño" y cambia al instante: "la penicilina es como un soldadito que caza bacterias malas". **Nadie le dijo "soy médica": lo dedujo del documento. Y la petición de hablar como a un niño no la olvida en el siguiente mensaje: la convierte en tu forma preferida de que te expliquen.**
+
+**5. Una sola llamada a la IA, que hace tres cosas a la vez.** Con las notas justas, MEMO hace una única consulta a Gemini que responde, apunta lo nuevo que aprendió de ti y actualiza tu perfil, todo junto. Si solo le cuentas algo, contesta "Anotado." en vez de repetirte todo: así ahorra **más de la mitad de los tokens de salida**. Y si dices "me mudé a Bogotá", la próxima vez que preguntes dónde vives responderá "Bogotá", no la ciudad de antes.
+
+## Por qué MEMO es distinto
+- **Piensa antes de gastar.** Casi todo el trabajo de memoria (elegir, descartar, resumir documentos) ocurre sin la IA. La IA se usa una sola vez por mensaje, y solo con lo necesario.
+- **No trata igual todos los recuerdos.** Lo vital está protegido, lo relevante entra, lo repetido y lo que no viene al caso se queda fuera, y siempre sabemos por qué.
+- **Se adapta a la persona, no solo a la pregunta.** El mismo dato se explica distinto a quien lo necesita distinto.
+- **No hay que creernos: se puede ver.** Cada respuesta muestra qué notas usó, cuáles descartó y por qué, y los tokens reales que devolvió la API.
+
+## Compruébalo tú mismo
+MEMO está hecho para la validación en vivo: escribe tus propios datos, haz tus propias preguntas y pulsa **Comparar**. La misma pregunta se envía "sin MEMO" (con toda la memoria y toda la conversación) y "con MEMO", y se muestran los dos consumos reales lado a lado. En `/contexto` puedes subir tu propio PDF o documento de Word y ver qué frases sobreviven.
 
 ## Resultados (medidos con la IA real, no estimados)
 Los tokens salen de lo que devuelve la propia API de Gemini en cada llamada. Gemini no responde siempre igual, así que los números varían un poco entre ejecuciones.
@@ -70,7 +72,7 @@ En la web también está el lector de documentos, en `/contexto`. Allí puedes s
 
 ## Detalles técnicos
 
-### Cómo funciona por dentro
+### Bajo el capó
 En cada mensaje:
 1. **Si el mensaje es muy largo** (más de ~250 tokens), se comprime: se parte en frases, TextRank mide qué frases son centrales en el texto, BM25 cuáles responden a la pregunta, y MMR elige sin repetir hasta llenar un presupuesto. La última frase (la pregunta) y las frases en primera persona ("me llamo…") se conservan siempre.
 2. **Selección de notas, local y sin coste:** cada nota se puntúa con BM25 contra el mensaje, buscando en su texto y en sus *claves* (sinónimos que la IA escribió al guardarla y que nunca se envían). Se aplica un stemmer ligero en español ("vivo", "vive" y "vivir" → "viv"). Los fijados entran siempre; el resto se descarta como `irrelevante`, `redundante` (≥ 60 % de parecido con otra ya elegida), `presupuesto` o `archivado`. En un empate gana la más reciente.
