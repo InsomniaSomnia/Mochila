@@ -1,0 +1,78 @@
+// Servidor HTTP sin dependencias: sirve la página básica y la API JSON para el frontend.
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { memorias, PRESUPUESTO, MODELO, conversar, comparar, cambiarEstado } from './nucleo.js';
+
+const PUERTO = Number(process.env.PUERTO) || 3000;
+const HOST = process.env.HOST || '127.0.0.1'; // solo esta máquina; usa 0.0.0.0 para la red local
+const ORIGEN = process.env.CORS_ORIGIN || '*'; // origen del frontend de los compañeros (p. ej. http://localhost:5173)
+const MAX_CUERPO = 10_000; // bytes
+const MAX_MENSAJE = 2000; // caracteres
+const PAGINA = readFileSync(new URL('../public/index.html', import.meta.url));
+
+function responder(res, estado, datos) {
+  res.writeHead(estado, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(datos));
+}
+
+async function leerCuerpo(req) {
+  let cuerpo = '';
+  for await (const trozo of req) {
+    cuerpo += trozo;
+    if (cuerpo.length > MAX_CUERPO) throw Object.assign(new Error('Cuerpo demasiado grande'), { estado: 413 });
+  }
+  try {
+    return JSON.parse(cuerpo || '{}');
+  } catch {
+    throw Object.assign(new Error('JSON inválido'), { estado: 400 });
+  }
+}
+
+/** Valida { mensaje } en el cuerpo. */
+async function leerMensaje(req) {
+  const { mensaje } = await leerCuerpo(req);
+  if (typeof mensaje !== 'string' || !mensaje.trim()) {
+    throw Object.assign(new Error('Falta "mensaje" (texto)'), { estado: 400 });
+  }
+  if (mensaje.length > MAX_MENSAJE) {
+    throw Object.assign(new Error(`"mensaje" supera ${MAX_MENSAJE} caracteres`), { estado: 400 });
+  }
+  return mensaje.trim();
+}
+
+const servidor = createServer(async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', ORIGEN);
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.writeHead(204).end();
+
+  const { pathname } = new URL(req.url, 'http://localhost');
+  try {
+    if (req.method === 'GET' && pathname === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(PAGINA);
+    }
+    if (req.method === 'GET' && pathname === '/api/estado') {
+      return responder(res, 200, { modelo: MODELO, presupuesto: PRESUPUESTO, memorias });
+    }
+    if (req.method === 'POST' && pathname === '/api/chat') {
+      return responder(res, 200, await conversar(await leerMensaje(req)));
+    }
+    if (req.method === 'POST' && pathname === '/api/comparar') {
+      return responder(res, 200, await comparar(await leerMensaje(req)));
+    }
+    const ruta = pathname.match(/^\/api\/memoria\/(\d+)\/(fijar|olvidar|recuperar)$/);
+    if (req.method === 'POST' && ruta) {
+      const m = cambiarEstado(ruta[1], ruta[2]);
+      return m ? responder(res, 200, m) : responder(res, 404, { error: `No existe el recuerdo ${ruta[1]}` });
+    }
+    responder(res, 404, { error: 'Ruta no encontrada' });
+  } catch (err) {
+    // Errores de Gemini (cuota, clave) → 502; errores de la petición → su estado
+    responder(res, err.estado || 502, { error: err.message });
+  }
+});
+
+servidor.listen(PUERTO, HOST, () => {
+  console.log(`MOCHILA web en http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PUERTO}`);
+});

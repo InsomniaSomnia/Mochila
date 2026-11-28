@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MOCHILA — memoria para agentes</title>
+  <!-- Página básica de prueba de la API. El diseño final lo hace el equipo de frontend. -->
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 1rem auto; padding: 0 1rem; }
+    h1 { font-size: 2.5rem; margin-bottom: .25rem; }
+    h2 { font-size: 1.3rem; }
+    main { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+    #chat { border: 1px solid #ccc; height: 50vh; overflow-y: auto; padding: .5rem; }
+    #chat p { margin: .4rem 0; }
+    .tu { font-weight: bold; }
+    .error { color: #b00020; }
+    form { display: flex; gap: .5rem; margin-top: .5rem; }
+    form input { flex: 1; padding: .4rem; }
+    table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+    th, td { border-bottom: 1px solid #ddd; padding: .25rem; text-align: left; vertical-align: top; }
+    .archivado { color: #888; text-decoration: line-through; }
+  </style>
+</head>
+<body>
+  <h1>MOCHILA</h1>
+  <p id="info">Cargando…</p>
+
+  <main>
+    <section>
+      <h2>Chat</h2>
+      <div id="chat" aria-live="polite"></div>
+      <form id="form">
+        <label for="mensaje" hidden>Mensaje</label>
+        <input id="mensaje" maxlength="2000" autocomplete="off" placeholder="Escribe un mensaje…" required>
+        <button type="submit" name="accion" value="chat">Enviar</button>
+        <button type="submit" name="accion" value="comparar">Comparar</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Último turno</h2>
+      <div id="turno"><p>Aún no hay turnos.</p></div>
+      <h2>Memoria</h2>
+      <table>
+        <thead><tr><th>Id</th><th>Recuerdo</th><th>Estado</th><th>Acciones</th></tr></thead>
+        <tbody id="memoria"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    // Crea un elemento con texto seguro (textContent evita inyectar HTML desde la IA o el usuario).
+    function el(tag, texto, clase) {
+      const e = document.createElement(tag);
+      if (texto !== undefined) e.textContent = texto;
+      if (clase) e.className = clase;
+      return e;
+    }
+
+    async function api(ruta, cuerpo) {
+      const res = await fetch(ruta, cuerpo === undefined ? {} : {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
+      });
+      const datos = await res.json();
+      if (!res.ok) throw new Error(datos.error || `Error ${res.status}`);
+      return datos;
+    }
+
+    function decir(quien, texto, clase) {
+      const p = el('p', null, clase);
+      p.append(el('span', `${quien}: `, quien === 'Tú' ? 'tu' : ''), texto);
+      $('chat').append(p);
+      $('chat').scrollTop = $('chat').scrollHeight;
+    }
+
+    const lineaTokens = (t) =>
+      `entrada ${t.entrada} · salida ${t.salida} · razonamiento ${t.razonamiento} · total ${t.total}`;
+
+    function tablaSeleccion(sel) {
+      const ul = el('ul');
+      for (const m of sel.usados) ul.append(el('li', `✅ [${m.id}] ${m.texto} (~${m.tokens} tok)`));
+      for (const m of sel.descartados) ul.append(el('li', `❌ [${m.id}] ${m.texto} — ${m.razon}`));
+      return ul;
+    }
+
+    function mostrarTurno(r) {
+      const t = $('turno');
+      t.replaceChildren();
+      if (r.sinMochila) {
+        t.append(
+          el('p', `Sin MOCHILA: ${lineaTokens(r.sinMochila.tokens)}`),
+          el('p', `Con MOCHILA: ${lineaTokens(r.conMochila.tokens)}`),
+          el('p', `Ahorro en tokens de entrada: ${r.ahorroEntrada}%`),
+          tablaSeleccion(r.conMochila.seleccion),
+        );
+      } else {
+        const s = r.seleccion;
+        t.append(
+          el('p', `Tokens reales: ${lineaTokens(r.tokens)}`),
+          el('p', `Memoria enviada: ${s.usados.length} recuerdos (~${s.tokensUsados} de ~${s.tokensTotales} tok)`),
+          el('p', `Memoria nueva: +${r.cambios.agregados} nuevos, ${r.cambios.actualizados} actualizados`),
+          tablaSeleccion(s),
+        );
+      }
+    }
+
+    async function cargarMemoria() {
+      const e = await api('/api/estado');
+      $('info').textContent = `Modelo ${e.modelo} · presupuesto de memoria ${e.presupuesto} tokens · ${e.memorias.length} recuerdos`;
+      const filas = e.memorias.map((m) => {
+        const tr = el('tr', null, m.archivado ? 'archivado' : '');
+        const acciones = el('td');
+        for (const accion of ['fijar', m.archivado ? 'recuperar' : 'olvidar']) {
+          const b = el('button', accion === 'fijar' && m.fijado ? 'soltar' : accion);
+          b.onclick = () => api(`/api/memoria/${m.id}/${accion}`, {}).then(cargarMemoria).catch((err) => decir('Error', err.message, 'error'));
+          acciones.append(b, ' ');
+        }
+        tr.append(el('td', m.id), el('td', m.texto), el('td', `${m.fijado ? '📌 fijado' : ''} ${m.archivado ? 'archivado' : ''}`), acciones);
+        return tr;
+      });
+      $('memoria').replaceChildren(...filas);
+    }
+
+    $('form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const accion = ev.submitter.value;
+      const mensaje = $('mensaje').value.trim();
+      if (!mensaje) return;
+      const botones = $('form').querySelectorAll('button');
+      botones.forEach((b) => (b.disabled = true));
+      decir('Tú', accion === 'comparar' ? `(comparar) ${mensaje}` : mensaje);
+      $('mensaje').value = '';
+      try {
+        const r = await api(`/api/${accion}`, { mensaje });
+        if (accion === 'comparar') {
+          decir('Sin MOCHILA', r.sinMochila.respuesta);
+          decir('Con MOCHILA', r.conMochila.respuesta);
+        } else {
+          decir('IA', r.respuesta);
+        }
+        mostrarTurno(r);
+        await cargarMemoria();
+      } catch (err) {
+        decir('Error', err.message, 'error');
+      } finally {
+        botones.forEach((b) => (b.disabled = false));
+        $('mensaje').focus();
+      }
+    });
+
+    cargarMemoria().catch((err) => ($('info').textContent = `No se pudo conectar con la API: ${err.message}`));
+  </script>
+</body>
+</html>
