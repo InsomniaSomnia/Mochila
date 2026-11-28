@@ -1,0 +1,14 @@
+{
+  "name": "agent-memory-hackathon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "agente": "node --env-file=.env src/agente.js",
+    "chat": "node --env-file=.env src/chat.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.6"
+  }
+}
