@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "web": "node --env-file=.env src/servidor.js",
+    "contexto": "node --env-file=.env contexto/servidor.js",
     "agente": "node --env-file=.env src/agente.js",
     "chat": "node --env-file=.env src/chat.js",
     "test": "node --test"

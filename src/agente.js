@@ -1,7 +1,7 @@
 // Interfaz de consola del agente con MOCHILA. La lógica vive en nucleo.js.
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
-import { memorias, PRESUPUESTO, MODELO, conversar, comparar, cambiarEstado } from './nucleo.js';
+import { memorias, PRESUPUESTO, MODELO, conversar, comparar, cambiarEstado, borrarTodo } from './nucleo.js';
 
 function resumenSeleccion(sel) {
   const activas = memorias.filter((m) => !m.archivado).length;
@@ -11,12 +11,16 @@ function resumenSeleccion(sel) {
   return `   [mochila] ${sel.usados.length}/${activas} recuerdos (~${sel.tokensUsados} de ~${sel.tokensTotales} tok) · descartados: ${desc}`;
 }
 
+const lineaCompresion = (c) =>
+  `   [texto largo] ${c.elegidas}/${c.frases} frases clave (~${c.tokensComprimido} de ~${c.tokensOriginal} tok, −${c.ahorro} %)`;
+
 const lineaTokens = (t) =>
   `entrada ${t.entrada} · salida ${t.salida} · razonamiento ${t.razonamiento} · total ${t.total}`;
 
 async function turno(mensaje) {
   const r = await conversar(mensaje);
   console.log(`\nIA: ${r.respuesta}\n`);
+  if (r.compresion) console.log(lineaCompresion(r.compresion));
   console.log(resumenSeleccion(r.seleccion));
   console.log(`   [tokens]  ${lineaTokens(r.tokens)}`);
   if (r.cambios.agregados || r.cambios.actualizados) {
@@ -38,6 +42,7 @@ const AYUDA = `Comandos:
   /olvidar <id>       archiva un recuerdo (no se borra)
   /recuperar <id>     lo saca del archivo
   /comparar <texto>   misma pregunta sin y con MOCHILA (tokens reales)
+  /borrar             borra TODOS los recuerdos y el archivo JSON
   /ayuda · salir`;
 
 async function comando(linea) {
@@ -58,6 +63,8 @@ async function comando(linea) {
       const estado = cmd === '/fijar' ? (m.fijado ? 'fijado' : 'suelto') : m.archivado ? 'archivado' : 'recuperado';
       return console.log(`[${m.id}] ${estado}\n`);
     }
+    case '/borrar':
+      return console.log(`Memoria borrada (${borrarTodo().borrados} recuerdos).\n`);
     case '/comparar':
       return arg ? turnoComparar(arg) : console.log('Uso: /comparar <pregunta>\n');
     default:

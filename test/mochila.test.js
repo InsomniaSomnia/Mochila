@@ -12,7 +12,18 @@ const mem = () => [
 ];
 
 test('terminos quita tildes, vacías y recorta raíces', () => {
-  assert.deepEqual(terminos('El usuario programa en JavaScript'), ['progr', 'javas']);
+  assert.deepEqual(terminos('El usuario programa en JavaScript'), ['progra', 'javasc']);
+});
+
+test('raiz une formas del mismo verbo y género', () => {
+  const r = (w) => terminos(w)[0];
+  assert.equal(r('vivo'), r('vive'));
+  assert.equal(r('vivo'), r('vivir'));
+  assert.equal(r('gata'), r('gato'));
+  assert.equal(r('trabajo'), r('trabaja'));
+  assert.equal(r('jurado'), r('jurados'));
+  assert.equal(r('mascota'), r('mascotas'));
+  assert.notEqual(r('perro'), r('pera'));
 });
 
 test('seleccionar: fijados siempre, irrelevantes, redundantes y archivados fuera', () => {
@@ -46,4 +57,13 @@ test('las claves rescatan recuerdos con sinónimos y no se cuentan como tokens e
   const r = seleccionar(m, '¿Qué mascota tengo?', 1000);
   assert.deepEqual(r.usados.map((x) => x.id), [1]);
   assert.equal(r.tokensUsados, Math.ceil(m[0].texto.length / 4));
+});
+
+test('leerHecho interpreta el formato compacto y tolera campos que faltan', async () => {
+  const { leerHecho } = await import('../src/nucleo.js');
+  assert.deepEqual(leerHecho('alérgica a la penicilina|alergia medicamento salud|1|0'),
+    { texto: 'alérgica a la penicilina', claves: 'alergia medicamento salud', fijado: true, reemplaza: 0 });
+  assert.deepEqual(leerHecho('trabaja en Kodea | trabajo empresa | 0 | 5'),
+    { texto: 'trabaja en Kodea', claves: 'trabajo empresa', fijado: false, reemplaza: 5 });
+  assert.deepEqual(leerHecho('solo el hecho'), { texto: 'solo el hecho', claves: '', fijado: false, reemplaza: 0 });
 });

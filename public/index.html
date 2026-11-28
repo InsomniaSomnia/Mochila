@@ -24,6 +24,7 @@
 </head>
 <body>
   <h1>MOCHILA</h1>
+  <p><a href="/contexto">Compresor de textos largos →</a></p>
   <p id="info">Cargando…</p>
 
   <main>
@@ -32,7 +33,7 @@
       <div id="chat" aria-live="polite"></div>
       <form id="form">
         <label for="mensaje" hidden>Mensaje</label>
-        <input id="mensaje" maxlength="2000" autocomplete="off" placeholder="Escribe un mensaje…" required>
+        <input id="mensaje" maxlength="20000" autocomplete="off" placeholder="Escribe un mensaje…" required>
         <button type="submit" name="accion" value="chat">Enviar</button>
         <button type="submit" name="accion" value="comparar">Comparar</button>
       </form>
@@ -42,6 +43,7 @@
       <h2>Último turno</h2>
       <div id="turno"><p>Aún no hay turnos.</p></div>
       <h2>Memoria</h2>
+      <p><button id="borrar" type="button">Borrar toda la memoria</button></p>
       <table>
         <thead><tr><th>Id</th><th>Recuerdo</th><th>Estado</th><th>Acciones</th></tr></thead>
         <tbody id="memoria"></tbody>
@@ -60,9 +62,9 @@
       return e;
     }
 
-    async function api(ruta, cuerpo) {
+    async function api(ruta, cuerpo, metodo = 'POST') {
       const res = await fetch(ruta, cuerpo === undefined ? {} : {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
+        method: metodo, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
       });
       const datos = await res.json();
       if (!res.ok) throw new Error(datos.error || `Error ${res.status}`);
@@ -98,6 +100,10 @@
         );
       } else {
         const s = r.seleccion;
+        if (r.compresion) {
+          const c = r.compresion;
+          t.append(el('p', `Texto largo: ${c.elegidas} de ${c.frases} frases clave (~${c.tokensComprimido} de ~${c.tokensOriginal} tok, −${c.ahorro} %)`));
+        }
         t.append(
           el('p', `Tokens reales: ${lineaTokens(r.tokens)}`),
           el('p', `Memoria enviada: ${s.usados.length} recuerdos (~${s.tokensUsados} de ~${s.tokensTotales} tok)`),
@@ -148,6 +154,18 @@
       } finally {
         botones.forEach((b) => (b.disabled = false));
         $('mensaje').focus();
+      }
+    });
+
+    $('borrar').addEventListener('click', async () => {
+      if (!confirm('¿Borrar TODOS los recuerdos? No se puede deshacer.')) return;
+      try {
+        const r = await api('/api/memoria', {}, 'DELETE');
+        $('chat').replaceChildren();
+        $('turno').replaceChildren(el('p', `Memoria borrada (${r.borrados} recuerdos).`));
+        await cargarMemoria();
+      } catch (err) {
+        decir('Error', err.message, 'error');
       }
     });
 

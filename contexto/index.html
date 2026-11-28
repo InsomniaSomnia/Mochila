@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MOCHILA — compresor de contexto</title>
+  <!-- Página básica de prueba del añadido C. El diseño final lo hace el equipo de frontend. -->
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 1000px; margin: 1rem auto; padding: 0 1rem; }
+    h1 { font-size: 2.2rem; margin-bottom: .25rem; }
+    h2 { font-size: 1.3rem; }
+    textarea, input { width: 100%; box-sizing: border-box; padding: .4rem; font: inherit; }
+    textarea { height: 14rem; }
+    .fila { display: flex; gap: .5rem; align-items: end; margin: .5rem 0; }
+    .fila label { flex: 1; }
+    ol li { margin: .2rem 0; }
+    .elegida { background: #fff3b0; }
+    .descartada { color: #888; }
+    .error { color: #b00020; }
+  </style>
+</head>
+<body>
+  <h1>Compresor de contexto</h1>
+  <p><a href="/">← Volver a MOCHILA</a> (solo si se abre desde el servidor principal)</p>
+  <p>Pega un texto largo. Se queda con las frases clave (TextRank + relevancia a la pregunta + MMR) dentro del presupuesto de tokens.</p>
+
+  <div class="fila">
+    <label>Añadir archivo (PDF, Word .docx, Markdown, HTML, texto, CSV o código) — también puedes arrastrarlo al cuadro
+      <input id="archivo" type="file" accept=".pdf,.docx,.md,.markdown,.mdx,.txt,.text,.html,.htm,.csv,.log,.rst,.tex,.json,.xml,.yml,.yaml,.js,.mjs,.ts,.jsx,.tsx,.py,.java,.c,.cpp,.cs,.go,.rs,.rb,.php,.sql,.sh,.css">
+    </label>
+  </div>
+  <p id="estadoArchivo" aria-live="polite"></p>
+  <label for="texto">Texto</label>
+  <textarea id="texto" maxlength="100000" placeholder="Pega aquí un documento, artículo o conversación larga…"></textarea>
+  <div class="fila">
+    <label>Pregunta (opcional para priorizar)<input id="pregunta" maxlength="500"></label>
+    <label style="flex:0 0 10rem">Presupuesto (tokens)<input id="presupuesto" type="number" min="20" max="20000" value="300"></label>
+  </div>
+  <div class="fila">
+    <button id="priorizar" type="button">Priorizar (0 tokens)</button>
+    <button id="preguntar" type="button">Preguntar a Gemini: completo vs comprimido</button>
+  </div>
+
+  <div id="salida" aria-live="polite"></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, texto, clase) => {
+      const e = document.createElement(tag);
+      if (texto !== undefined) e.textContent = texto; // textContent: nunca se inyecta HTML
+      if (clase) e.className = clase;
+      return e;
+    };
+    const tok = (t) => `entrada ${t.entrada} · salida ${t.salida} · total ${t.total}`;
+
+    async function enviar(ruta) {
+      const botones = document.querySelectorAll('button');
+      botones.forEach((b) => (b.disabled = true));
+      $('salida').replaceChildren(el('p', 'Procesando…'));
+      try {
+        const res = await fetch(ruta, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ texto: $('texto').value, pregunta: $('pregunta').value, presupuesto: Number($('presupuesto').value) }),
+        });
+        const r = await res.json();
+        if (!res.ok) throw new Error(r.error || `Error ${res.status}`);
+        mostrar(r);
+      } catch (err) {
+        $('salida').replaceChildren(el('p', err.message, 'error'));
+      } finally {
+        botones.forEach((b) => (b.disabled = false));
+      }
+    }
+
+    function mostrar(r) {
+      const s = $('salida');
+      const elegidas = r.frases.filter((f) => f.elegida).length;
+      s.replaceChildren(
+        el('h2', 'Resultado'),
+        el('p', `Frases: ${elegidas} de ${r.frases.length} · tokens estimados: ${r.tokensComprimido} de ${r.tokensOriginal} (−${r.ahorro} %)`),
+      );
+      if (r.completo) {
+        s.append(
+          el('p', `Gemini con texto completo: ${tok(r.completo.tokens)}`),
+          el('p', `Respuesta: ${r.completo.texto}`),
+          el('p', `Gemini con texto comprimido: ${tok(r.comprimido.tokens)}`),
+          el('p', `Respuesta: ${r.comprimido.texto}`),
+          el('p', `Ahorro real en tokens de entrada: ${r.ahorroEntrada} %`),
+        );
+      }
+      s.append(el('h2', 'Contexto comprimido'), el('p', r.contexto || '(vacío: sube el presupuesto)'));
+      const ol = el('ol');
+      for (const f of r.frases) {
+        ol.append(el('li', `${f.elegida ? '✅' : '❌'} [global ${f.global} · pregunta ${f.local} · total ${f.puntaje} · ~${f.tokens} tok] ${f.texto}`, f.elegida ? 'elegida' : 'descartada'));
+      }
+      s.append(el('h2', 'Todas las frases'), ol);
+    }
+
+    // --- Añadir archivo (formatos como spider-crawler; PDF y DOCX se leen en el navegador) ---
+    const MAX_BYTES = 15 * 1024 * 1024;
+    const MAX_CARACTERES = 100000; // límite del servidor
+    const NO_SOPORTADO = {
+      doc: 'Los .doc antiguos no se leen. Guárdalo como .docx o PDF.',
+      pptx: 'Las diapositivas no se leen. Expórtalas como PDF.',
+      xlsx: 'Las hojas de cálculo no se leen. Expórtala como CSV.',
+      zip: 'Los comprimidos no se leen. Sube un solo documento.',
+    };
+    // Librerías en CDN, cargadas solo al subir un PDF o un DOCX (sin instalar nada en Node).
+    const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+    const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+    const MAMMOTH = 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js';
+
+    function cargarScript(src) {
+      return new Promise((ok, mal) => {
+        const s = document.createElement('script');
+        s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No se pudo cargar el lector (¿sin internet?)'));
+        document.head.append(s);
+      });
+    }
+
+    async function leerPDF(buffer) {
+      const pdfjs = await import(PDFJS);
+      pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+      const pdf = await pdfjs.getDocument({ data: buffer }).promise;
+      const paginas = [];
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const c = await (await pdf.getPage(p)).getTextContent();
+        paginas.push(c.items.map((it) => it.str + (it.hasEOL ? '\n' : ' ')).join(''));
+      }
+      return paginas.join('\n\n');
+    }
+
+    async function leerDOCX(buffer) {
+      if (!window.mammoth) await cargarScript(MAMMOTH);
+      return (await window.mammoth.extractRawText({ arrayBuffer: buffer })).value;
+    }
+
+    async function leerArchivo(archivo) {
+      const ext = (archivo.name.toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+      if (NO_SOPORTADO[ext]) throw new Error(NO_SOPORTADO[ext]);
+      if (archivo.size > MAX_BYTES) throw new Error('El archivo supera 15 MB.');
+      if (ext === 'pdf') return leerPDF(await archivo.arrayBuffer());
+      if (ext === 'docx') return leerDOCX(await archivo.arrayBuffer());
+      const texto = await archivo.text();
+      if (ext === 'html' || ext === 'htm') return new DOMParser().parseFromString(texto, 'text/html').body.innerText;
+      if (/[\u0000-\u0008\u000E-\u001F]/.test(texto.slice(0, 4000))) throw new Error('Parece un archivo binario: sube PDF, Word, texto o código.');
+      return texto;
+    }
+
+    async function usarArchivo(archivo) {
+      if (!archivo) return;
+      $('estadoArchivo').textContent = `Leyendo ${archivo.name}…`;
+      $('estadoArchivo').className = '';
+      try {
+        let texto = (await leerArchivo(archivo)).replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').trim();
+        if (!texto) throw new Error('No se encontró texto (¿es un PDF escaneado? el OCR no está incluido).');
+        let aviso = '';
+        if (texto.length > MAX_CARACTERES) {
+          texto = texto.slice(0, MAX_CARACTERES);
+          aviso = ` Se tomaron solo los primeros ${MAX_CARACTERES.toLocaleString('es')} caracteres.`;
+        }
+        $('texto').value = texto;
+        $('estadoArchivo').textContent = `${archivo.name}: ${texto.length.toLocaleString('es')} caracteres cargados.${aviso}`;
+      } catch (err) {
+        $('estadoArchivo').textContent = `${archivo.name}: ${err.message}`;
+        $('estadoArchivo').className = 'error';
+      }
+    }
+
+    $('archivo').onchange = (e) => usarArchivo(e.target.files[0]);
+    $('texto').addEventListener('dragover', (e) => e.preventDefault());
+    $('texto').addEventListener('drop', (e) => { e.preventDefault(); usarArchivo(e.dataTransfer.files[0]); });
+
+    $('priorizar').onclick = () => enviar('/api/comprimir');
+    $('preguntar').onclick = () => enviar('/api/preguntar');
+  </script>
+</body>
+</html>

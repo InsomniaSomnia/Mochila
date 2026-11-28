@@ -1,13 +1,14 @@
 // Servidor HTTP sin dependencias: sirve la página básica y la API JSON para el frontend.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { memorias, PRESUPUESTO, MODELO, conversar, comparar, cambiarEstado } from './nucleo.js';
+import { memorias, PRESUPUESTO, MODELO, conversar, comparar, cambiarEstado, borrarTodo } from './nucleo.js';
+import { manejarContexto } from '../contexto/rutas.js';
 
 const PUERTO = Number(process.env.PUERTO) || 3000;
 const HOST = process.env.HOST || '127.0.0.1'; // solo esta máquina; usa 0.0.0.0 para la red local
 const ORIGEN = process.env.CORS_ORIGIN || '*'; // origen del frontend de los compañeros (p. ej. http://localhost:5173)
-const MAX_CUERPO = 10_000; // bytes
-const MAX_MENSAJE = 2000; // caracteres
+const MAX_CUERPO = 100_000; // bytes
+const MAX_MENSAJE = 20_000; // caracteres (los largos se comprimen con TextRank)
 const PAGINA = readFileSync(new URL('../public/index.html', import.meta.url));
 
 function responder(res, estado, datos) {
@@ -42,11 +43,12 @@ async function leerMensaje(req) {
 
 const servidor = createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', ORIGEN);
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.writeHead(204).end();
 
   const { pathname } = new URL(req.url, 'http://localhost');
+  if (await manejarContexto(req, res, pathname)) return; // compresor (añadido C) en /contexto
   try {
     if (req.method === 'GET' && pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -60,6 +62,9 @@ const servidor = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && pathname === '/api/comparar') {
       return responder(res, 200, await comparar(await leerMensaje(req)));
+    }
+    if (req.method === 'DELETE' && pathname === '/api/memoria') {
+      return responder(res, 200, borrarTodo());
     }
     const ruta = pathname.match(/^\/api\/memoria\/(\d+)\/(fijar|olvidar|recuperar)$/);
     if (req.method === 'POST' && ruta) {

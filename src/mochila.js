@@ -22,7 +22,21 @@ export function terminos(texto) {
     .replace(/[̀-ͯ]/g, '')
     .split(/[^a-z0-9]+/)
     .filter((p) => p.length > 1 && !VACIAS.has(p))
-    .map((p) => p.slice(0, 5)); // shortcut: raíz = 5 primeras letras; cambiar por un stemmer real si confunde palabras
+    .map(raiz);
+}
+
+// Terminaciones comunes del español (verbos y género/número), de la más larga a la más corta.
+const SUFIJOS = ['iendo', 'ieron', 'amos', 'emos', 'imos', 'aron', 'ando', 'ado', 'ido', 'ar', 'er', 'ir', 'as', 'es', 'os', 'an', 'en', 'a', 'e', 'o'];
+
+/** Raíz aproximada: quita una terminación ("vivo"/"vive"/"vivir" → "viv") y corta a 6 letras. */
+export function raiz(palabra) {
+  // shortcut: stemmer ligero hecho a mano; usar uno real (p. ej. Snowball) si confunde palabras
+  // Primero el plural (como spider-crawler), si no "jurados" → "jurad" y "jurado" → "jur" no coinciden.
+  if (palabra.length > 4 && palabra.endsWith('s') && !palabra.endsWith('ss')) palabra = palabra.slice(0, -1);
+  for (const suf of SUFIJOS) {
+    if (palabra.length - suf.length >= 3 && palabra.endsWith(suf)) return palabra.slice(0, -suf.length).slice(0, 6);
+  }
+  return palabra.slice(0, 6);
 }
 
 /** Parecido entre dos listas de términos (0 = nada, 1 = iguales). */

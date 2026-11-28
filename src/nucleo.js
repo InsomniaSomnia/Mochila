@@ -1,44 +1,42 @@
 // Núcleo del agente con MOCHILA, compartido por la consola (agente.js) y la web (servidor.js).
 // En cada turno: MOCHILA elige recuerdos (local, 0 tokens) → una sola llamada a Gemini responde
 // Y extrae los hechos nuevos (JSON) → se integran en la memoria sin duplicar.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { llamarGemini } from './gemini.js';
-import { seleccionar, integrar } from './mochila.js';
+import { seleccionar, integrar, estimarTokens } from './mochila.js';
+import { comprimir, frases } from './compresor.js';
 
 const ARCHIVO = process.env.MOCHILA_ARCHIVO || 'data/memoria.json';
 export const PRESUPUESTO = Number(process.env.MOCHILA_PRESUPUESTO) || 120; // tokens de memoria por turno
 export const MODELO = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const VENTANA = 2; // turnos recientes que se envían tal cual (memoria de corto plazo)
+const UMBRAL_LARGO = 250; // tokens: un mensaje más largo se comprime con TextRank antes de enviarlo
 
-const SISTEMA = `Eres un asistente con memoria a largo plazo. Responde en español, breve y útil.
-El usuario te envía RECUERDOS (lo que sabes de él, "[id] texto") y su MENSAJE.
-Además de responder, en "recuerdos" extrae SOLO hechos nuevos y duraderos del MENSAJE (datos personales, preferencias, decisiones, restricciones, metas), cada uno en una frase corta en tercera persona ("El usuario ...").
-fijado=true solo para lo que nunca debe olvidarse (nombre, alergias, reglas, restricciones).
-En "claves" escribe 5-10 palabras sueltas con las que alguien preguntaría por ese hecho: sinónimos, la categoría y formas del verbo (ej.: "vivo vive vivir ciudad residencia donde ubicación").
-Si un hecho corrige un recuerdo, pon su id en "reemplaza"; si no, 0. Si no hay hechos nuevos, lista vacía.
-Si dos recuerdos se contradicen, vale el de id mayor (es más reciente).`;
+// El ahorro no viene de recortar texto sino de cambiar CÓMO responde (acuse corto si solo dan datos,
+// sin repetir lo dicho) y CÓMO extrae (líneas "hecho|claves|f|id" en vez de objetos JSON).
+// Ojo: una versión más corta (~146 tok) perdió recuerdos críticos (nombre, alergia); no recortar más.
+const SISTEMA = `Asistente con memoria. Español, directo.
+Recibes RECUERDOS ("[id] hecho") y MENSAJE. Devuelve JSON: r=respuesta, m=hechos nuevos del MENSAJE.
+r: si el MENSAJE solo aporta datos, acuse de máx. 6 palabras; si pregunta o pide algo, responde directo en máx. 40 palabras salvo que pida detalle. No repitas lo que el usuario dijo.
+m: solo hechos duraderos (datos, gustos, decisiones, restricciones, metas), uno por ítem con formato "hecho|claves|f|id":
+- hecho: frase mínima en 3ª persona sin sujeto ("es vegetariana", "vive en Bogotá").
+- claves: 4-6 palabras con que se preguntaría por él: sinónimos, categoría y el verbo en 1ª persona (vivo, trabajo, tengo, dónde).
+- f: 1 SOLO para nombre, alergias, dieta (vegetariana, vegana, intolerancias), condiciones de salud y reglas que impone el usuario. Todo lo demás 0.
+- id: id del recuerdo que corrige, si no 0.
+Sin hechos nuevos: m=[]. Si dos recuerdos chocan, vale el de id mayor.`;
 
 const ESQUEMA = {
   type: 'object',
-  properties: {
-    respuesta: { type: 'string' },
-    recuerdos: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          texto: { type: 'string' },
-          claves: { type: 'string' },
-          fijado: { type: 'boolean' },
-          reemplaza: { type: 'integer' },
-        },
-        required: ['texto', 'claves', 'fijado', 'reemplaza'],
-      },
-    },
-  },
-  required: ['respuesta', 'recuerdos'],
+  properties: { r: { type: 'string' }, m: { type: 'array', items: { type: 'string' } } },
+  required: ['r', 'm'],
 };
+
+/** "hecho|claves|f|id" → { texto, claves, fijado, reemplaza }. Tolera campos que falten. */
+export function leerHecho(linea) {
+  const [texto = '', claves = '', f = '0', id = '0'] = String(linea).split('|').map((x) => x.trim());
+  return { texto, claves, fijado: f === '1', reemplaza: Number.parseInt(id, 10) || 0 };
+}
 
 // --- Persistencia --------------------------------------------------------
 function cargar() {
@@ -58,31 +56,62 @@ export const memorias = cargar();
 const historial = []; // turnos completos (solo se envían los últimos VENTANA)
 
 // --- Turnos ----------------------------------------------------------------
-function armarMensaje(recuerdos, mensaje) {
+// Solo se añade cuando el mensaje traía un documento: sin ella, Gemini guarda el documento como si fuera del usuario.
+const NOTA_DOCUMENTO = '\n\n(El MENSAJE incluye un documento: en m guarda solo hechos sobre el usuario, no el contenido del documento.)';
+
+function armarMensaje(recuerdos, mensaje, esDocumento = false) {
   const lista = recuerdos.map((m) => `[${m.id}] ${m.texto}`).join('\n') || '(ninguno)';
-  return { role: 'user', parts: [{ text: `RECUERDOS:\n${lista}\n\nMENSAJE: ${mensaje}` }] };
+  return { role: 'user', parts: [{ text: `RECUERDOS:\n${lista}\n\nMENSAJE: ${mensaje}${esDocumento ? NOTA_DOCUMENTO : ''}` }] };
 }
 
 function leerJSON(texto) {
   try {
     const d = JSON.parse(texto);
-    return { respuesta: String(d.respuesta ?? ''), recuerdos: Array.isArray(d.recuerdos) ? d.recuerdos : [] };
+    return { respuesta: String(d.r ?? ''), recuerdos: Array.isArray(d.m) ? d.m.map(leerHecho) : [] };
   } catch {
     return { respuesta: texto, recuerdos: [] }; // si el modelo no devuelve JSON, al menos responde
   }
 }
 
-/** modo 'mochila' = selección con presupuesto + ventana corta; 'todo' = toda la memoria + todo el historial. */
-async function preguntar(mensaje, modo = 'mochila') {
+// Frases donde el usuario habla de sí mismo: nunca se comprimen (son lo que la memoria debe guardar).
+const PRIMERA_PERSONA = /(^|[^\p{L}])(yo|me|mi|mis|soy|tengo|estoy|vivo|trabajo|estudio|prefiero|quiero|necesito)(?=[^\p{L}]|$)/iu;
+
+/**
+ * Mensajes largos (un documento pegado): se quedan las frases clave con TextRank + MMR.
+ * Siempre se conservan la última frase (suele ser la pregunta) y las frases en primera persona.
+ */
+export function compactarMensaje(mensaje) {
+  if (estimarTokens(mensaje) <= UMBRAL_LARGO) return { texto: mensaje, compresion: null };
+  const lista = frases(mensaje);
+  const pregunta = lista.at(-1) ?? '';
+  const c = comprimir(mensaje, pregunta, UMBRAL_LARGO);
+  const ultima = c.frases.length - 1;
+  const quedan = c.frases.filter((f) => f.elegida || f.i === ultima || PRIMERA_PERSONA.test(f.texto));
+  const texto = quedan.map((f) => f.texto).join(' '); // en el orden original
+  return {
+    texto,
+    compresion: {
+      frases: lista.length,
+      elegidas: quedan.length,
+      tokensOriginal: c.tokensOriginal,
+      tokensComprimido: estimarTokens(texto),
+      ahorro: Math.round((1 - estimarTokens(texto) / c.tokensOriginal) * 100),
+    },
+  };
+}
+
+/** modo 'mochila' = mensaje compactado + selección con presupuesto + ventana corta; 'todo' = todo sin filtrar. */
+async function preguntar(original, modo = 'mochila') {
+  const { texto: mensaje, compresion } = modo === 'mochila' ? compactarMensaje(original) : { texto: original, compresion: null };
   const seleccion = modo === 'mochila'
     ? seleccionar(memorias, mensaje, PRESUPUESTO)
     : { usados: memorias.filter((m) => !m.archivado), descartados: [] };
   const previos = modo === 'mochila' ? historial.slice(-VENTANA * 2) : historial;
-  const { texto, tokens } = await llamarGemini([...previos, armarMensaje(seleccion.usados, mensaje)], {
+  const { texto, tokens } = await llamarGemini([...previos, armarMensaje(seleccion.usados, mensaje, Boolean(compresion))], {
     sistema: SISTEMA,
     esquema: ESQUEMA,
   });
-  return { ...leerJSON(texto), tokens, seleccion };
+  return { ...leerJSON(texto), tokens, seleccion, mensaje, compresion };
 }
 
 /** Un turno normal: responde, aprende y recuerda. */
@@ -90,8 +119,9 @@ export async function conversar(mensaje) {
   const r = await preguntar(mensaje);
   const cambios = integrar(memorias, r.recuerdos);
   if (cambios.agregados || cambios.actualizados) guardar();
-  historial.push({ role: 'user', parts: [{ text: mensaje }] }, { role: 'model', parts: [{ text: r.respuesta }] });
-  return { respuesta: r.respuesta, tokens: r.tokens, seleccion: r.seleccion, cambios };
+  // En el historial va el mensaje ya compactado, para que los turnos siguientes no arrastren el documento entero.
+  historial.push({ role: 'user', parts: [{ text: r.mensaje }] }, { role: 'model', parts: [{ text: r.respuesta }] });
+  return { respuesta: r.respuesta, tokens: r.tokens, seleccion: r.seleccion, cambios, compresion: r.compresion };
 }
 
 /** Misma pregunta en los dos modos, con tokens reales de la API. No guarda nada. */
@@ -101,7 +131,7 @@ export async function comparar(mensaje) {
   const ahorro = todo.tokens.entrada ? Math.round((1 - moch.tokens.entrada / todo.tokens.entrada) * 100) : 0;
   return {
     sinMochila: { respuesta: todo.respuesta, tokens: todo.tokens },
-    conMochila: { respuesta: moch.respuesta, tokens: moch.tokens, seleccion: moch.seleccion },
+    conMochila: { respuesta: moch.respuesta, tokens: moch.tokens, seleccion: moch.seleccion, compresion: moch.compresion },
     ahorroEntrada: ahorro,
   };
 }
@@ -114,4 +144,13 @@ export function cambiarEstado(id, accion) {
   else m.archivado = accion === 'olvidar';
   guardar();
   return m;
+}
+
+/** Borra todos los recuerdos, la conversación reciente y el archivo JSON. No se puede deshacer. */
+export function borrarTodo() {
+  const borrados = memorias.length;
+  memorias.length = 0; // se vacía el mismo arreglo que comparten consola y servidor
+  historial.length = 0;
+  rmSync(ARCHIVO, { force: true });
+  return { borrados };
 }
